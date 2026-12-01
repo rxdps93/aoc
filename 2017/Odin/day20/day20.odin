@@ -92,12 +92,47 @@ find_closest_particle :: proc(list: []Particle) -> (id: int) {
 simulate_collisions :: proc(list: []Particle) -> (remaining: int) {
     particles := slice.clone_to_dynamic(list, context.temp_allocator)
     collisions := true
-    for collisions {
+    collision_count := 0
+
+    coll_map := make(map[[3]int][dynamic]int)
+    defer {
+        for _, v in coll_map do delete(v)
+        delete(coll_map)
+    }
+
+    for collision_count < 100 {
         temp := particles[:]
         update_particles(&temp)
 
-        // TODO: remove collisions here, reporting number removed
-        // TODO: if none removed set collisions to false
+        // find collisions
+        for p in particles {
+            if !(p.pos in coll_map) {
+                coll_map[p.pos] = make([dynamic]int)
+            }
+            append(&coll_map[p.pos], p.id)
+        }
+
+        collisions = false
+        for _, ids in coll_map {
+            if len(ids) > 1 {
+                collisions = true
+
+                for i := len(particles) - 1; i >= 0; i -= 1 {
+                    if slice.contains(ids[:], particles[i].id) {
+                        unordered_remove_dynamic_array(&particles, i)
+                    }
+                }
+            }
+
+            delete(ids)
+        }
+        clear_map(&coll_map)
+
+        if !collisions {
+            collision_count += 1
+        } else {
+            collision_count = 0
+        }
     }
 
     return len(particles)
