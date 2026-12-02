@@ -21,3 +21,5 @@ Advent of Code
 - 2024
     - [ ] Zig (2/25)
 - 2025 (Not Started)
+- 2026
+    - [ ] Odin (1/25)
