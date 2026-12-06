@@ -31,7 +31,6 @@ compare_groups :: proc(groups: [dynamic]string) -> bool {
     return true
 }
 
-// todo: works on test but not on input [too low]
 main :: proc() {
     input, read_err := os.read_entire_file("input.txt", context.temp_allocator)
     if read_err != nil do return
@@ -40,7 +39,7 @@ main :: proc() {
 
     sum := 0
     for bc in barcodes {
-        for i in 1..<len(bc) {
+        for i in 1..=len(bc) {
             // split bc into groups of size i
             groups := split_barcode(bc, i, context.temp_allocator)
             // each group should be compared index-to-index
@@ -53,4 +52,14 @@ main :: proc() {
     }
 
     fmt.println(sum)
+
+    code, _ := strings.concatenate(barcodes, context.temp_allocator)
+    size := 1
+    for size = 1; size <= len(code); size += 1 {
+        groups := split_barcode(code, size, context.temp_allocator)
+        if compare_groups(groups) {
+            break
+        }
+    }
+    fmt.println(size)
 }
