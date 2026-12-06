@@ -94,6 +94,27 @@ exec_instruction :: proc(state: ^State, instr: Instruction) {
     if !jumped do state.pc += 1
 }
 
+// see notes.md
+count_non_primes :: proc() -> int {
+    h := 0
+    for b := 109300; b <= 126300; b += 17 {
+        // don't bother testing evens
+        if b % 2 == 0 {
+            h += 1
+            continue
+        }
+
+        // test all odds
+        for i := 2; i * i <= b; i += 1 {
+            if b % i == 0 {
+                h += 1
+                break
+            }
+        }
+    }
+    return h
+}
+
 main :: proc() {
     input, read_err := os.read_entire_file("input.txt", context.temp_allocator)
     if read_err != nil do return
@@ -110,4 +131,6 @@ main :: proc() {
     }
 
     fmt.println(mul_count)
+
+    fmt.println(count_non_primes())
 }
