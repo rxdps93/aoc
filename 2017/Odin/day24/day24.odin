@@ -63,4 +63,17 @@ main :: proc() {
     }
 
     fmt.println(max_str)
+
+    slice.sort_by_with_data(bridges[:], proc(a, b: []int, data: rawptr) -> bool {
+        comps := (^[]Vec2)(data)
+        if len(a) == len(b) {
+            sa := calculate_strength(comps^, a)
+            sb := calculate_strength(comps^, b)
+            return sa > sb
+        }
+
+        return len(a) > len(b)
+    }, &comps)
+
+    fmt.println(calculate_strength(comps, bridges[0]))
 }

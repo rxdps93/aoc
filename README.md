@@ -7,7 +7,7 @@
     - [ ] COBOL (10/25)
 - 2017
     - [ ] Python (6/25)
-    - [ ] Odin (23/25)
+    - [ ] Odin (24/25)
 - 2018 (Not Started)
     - [x] Odin
 - 2019 (Not Started)
