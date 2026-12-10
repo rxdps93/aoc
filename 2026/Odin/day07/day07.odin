@@ -5,202 +5,182 @@ import "core:fmt"
 import "core:strings"
 import "core:strconv"
 
-Vec2 :: [2]int
-Operand :: union { Vec2, string }
-Instruction :: union { Vec2, [dynamic]Operation }
+Vec2 :: [2]f64
 
-Operation :: struct {
-    type: Operation_Type,
-    a, b: Operand,
+Mat_Args :: struct {
+    name: string,
+    val: f64,
 }
 
-Operation_Type :: enum {
-    offset, // a is x,y from b
-    bisect, // a is between b and c (a = (b + c) / 2)
-    revbis, // reverse of bisect: (b = 2a - c and c = 2a - b)
+Mat_Row :: struct {
+    vars: [dynamic]f64,
+    val: Vec2,
 }
 
-parse_operand :: proc(tok: string) -> Operand {
-    if strings.contains(tok, ",") {
-        coords, _ := strings.split(tok, ",", context.temp_allocator)
-        x, _ := strconv.parse_int(coords[0])
-        y, _ := strconv.parse_int(coords[1])
-        return {x, y}
-    } else {
-        return tok
+Matrix :: distinct [dynamic]Mat_Row
+
+add_row :: proc(mat: ^Matrix, cols: ^map[string]int, new_val: Vec2, args: ..Mat_Args) {
+    new_row := Mat_Row {
+        vars = make([dynamic]f64, len(cols), context.allocator),
+        val = new_val,
+    }
+
+    append(mat, new_row)
+
+    for arg in args {
+        if !(arg.name in cols) {
+            cols[arg.name] = len(cols)
+
+            for &row in mat do append(&row.vars, 0)
+        }
+
+        mat[len(mat) - 1].vars[cols[arg.name]] = arg.val
     }
 }
 
-// this is so messy i hate it
-parse_instruction :: proc(locs: ^map[string]Instruction, line: string) {
-    toks, _ := strings.fields(line, context.temp_allocator)
+parse_vec :: proc(tok: string) -> Vec2 {
+    coords, _ := strings.split(tok, ",", context.temp_allocator)
+    x, _ := strconv.parse_f64(coords[0])
+    y, _ := strconv.parse_f64(coords[1])
+    return {x, y}
+}
 
-    name := toks[0]
+parse_instructions :: proc(line: string, cols: ^map[string]int, mat: ^Matrix) {
+    toks, _ := strings.fields(line, context.temp_allocator)
 
     switch len(toks) {
         case 4: // direct
-            if v, ok := locs[name].([dynamic]Operation); ok {
-                delete(v)
-            }
-            locs[name] = parse_operand(toks[3]).(Vec2)
+            // A is at Vec2
+            // A = Vec2
+            col := toks[0]
+            vec := parse_vec(toks[3])
+            add_row(mat, cols, vec, {col, 1})
         case 5: // offset
-            offset := parse_operand(toks[2]).(Vec2)
-            loc := parse_operand(toks[4]).(string)
-
-            // offset
-            if _, ok := locs[name].(Vec2); !ok {
-                if !(name in locs) do locs[name] = make([dynamic]Operation)
-                append(&(&locs[name]).([dynamic]Operation), { .offset, offset, loc })
-            }
-
-            // reverse offset
-            if _, ok := locs[loc].(Vec2); !ok {
-                if !(loc in locs) do locs[loc] = make([dynamic]Operation)
-                append(&(&locs[loc]).([dynamic]Operation), { .offset, -offset, name })
-            }
-
+            // A is Vec2 from B
+            // A - B = Vec2
+            a := toks[0]
+            b := toks[4]
+            vec := parse_vec(toks[2])
+            add_row(mat, cols, vec, {a, 1}, {b, -1})
         case 6: // bisect
-            b := parse_operand(toks[3]).(string)
-            c := parse_operand(toks[5]).(string)
-            
-            // add bisect, name between b and c
-            if _, ok := locs[name].(Vec2); !ok {
-                if !(name in locs) do locs[name] = make([dynamic]Operation)
-                append(&(&locs[name]).([dynamic]Operation), { .bisect, b, c })
-            }
-
-            // add revbis, b = 2a-c and c = 2a-b
-            if _, ok := locs[b].(Vec2); !ok {
-                if !(b in locs) do locs[b] = make([dynamic]Operation)
-                append(&(&locs[b]).([dynamic]Operation), { .revbis, name, c })
-            }
-
-            if _, ok := locs[c].(Vec2); !ok {
-                if !(c in locs) do locs[c] = make([dynamic]Operation)
-                append(&(&locs[c]).([dynamic]Operation), { .revbis, name, b })
-            }
+            // A is between B and C
+            // A = (B + C) / 2
+            // 2A - B - C = 0
+            a := toks[0]
+            b := toks[3]
+            c := toks[5]
+            add_row(mat, cols, {}, {a, 2}, {b, -1}, {c, -1})
     }
 }
 
-// infinitely cycling
-// will try supplementing stack with another map
-// stack is meant to track the active recursive stack/path
-// maybe i need one that tracks deadends across paths?
-try_resolve :: proc(locs: map[string]Instruction, loc: string, stack: ^map[string]struct{}) -> Maybe(Vec2) {
-    if !(loc in locs) do return nil
+// adapted from the wikipedia pseudocode
+reduce_mat :: proc(mat: ^Matrix, cols: ^map[string]int) {
+    pivot_row, pivot_col := 0, 0
+    almost_zero := f64(1e-9)
 
-    stack[loc] = {}
-
-    if v, ok := locs[loc].(Vec2); ok {
-        delete_key(stack, loc)
-        return v
-    } else {
-        res: Maybe(Vec2)
-        outer: for op in locs[loc].([dynamic]Operation) {
-            switch op.type {
-                case .offset:
-                    if op.b.(string) in stack {
-                        continue outer
-                    }
-                    res = try_resolve(locs, op.b.(string), stack)
-                    if res != nil {
-                        res = res.(Vec2) + op.a.(Vec2)
-                        break outer
-                    }
-                case .bisect:
-                    if op.a.(string) in stack || op.b.(string) in stack {
-                        continue outer
-                    }
-                    a := try_resolve(locs, op.a.(string), stack)
-                    b := try_resolve(locs, op.b.(string), stack)
-                    if a != nil && b != nil {
-                        res = {(a.(Vec2).x + b.(Vec2).x) / 2, (a.(Vec2).y + b.(Vec2).y) / 2}
-                        break outer
-                    }
-                case .revbis:
-                    if op.a.(string) in stack || op.b.(string) in stack {
-                        continue outer
-                    }
-                    a := try_resolve(locs, op.a.(string), stack)
-                    b := try_resolve(locs, op.b.(string), stack)
-                    if a != nil && b != nil {
-                        res = (2 * a.(Vec2)) - b.(Vec2)
-                        break outer
-                    }
+    for pivot_row < len(mat) && pivot_col < len(cols) {
+        // find max value in column
+        max_row := pivot_row
+        max_val := abs(mat[pivot_row].vars[pivot_col])
+        for r in (pivot_row + 1)..<len(mat) {
+            val := abs(mat[r].vars[pivot_col])
+            if val > max_val {
+                max_val = val
+                max_row = r
             }
         }
 
-        delete_key(stack, loc)
-        return res
+        // all zeros try next column
+        if abs(max_val) < almost_zero {
+            pivot_col += 1
+            continue
+        }
+
+        // swap two rows
+        if max_row != pivot_row {
+            tmp := mat[pivot_row]
+            mat[pivot_row] = mat[max_row]
+            mat[max_row] = tmp
+        }
+
+        // normalization
+        pivot_val := mat[pivot_row].vars[pivot_col]
+        for c in pivot_col..<len(cols) {
+            mat[pivot_row].vars[c] /= pivot_val
+        }
+        mat[pivot_row].val /= pivot_val
+
+        // handle pivot_col in all other rows
+        for r in 0..<len(mat) {
+            if r == pivot_row do continue
+
+            fac := mat[r].vars[pivot_col]
+
+            if abs(fac) < almost_zero do continue
+
+            mat[r].vars[pivot_col] = 0
+            for c in (pivot_col + 1)..<len(cols) {
+                mat[r].vars[c] -= fac * mat[pivot_row].vars[c]
+            }
+
+            mat[r].val -= fac * mat[pivot_row].val
+        }
+
+        pivot_row += 1
+        pivot_col += 1
     }
+}
+
+print_matrix :: proc(mat: Matrix) {
+    for row in mat {
+        for col in row.vars {
+            fmt.printf("% 2d ", int(col))
+        }
+
+        fmt.printf("| [%d,%d]\n", int(row.val.x), int(row.val.y))
+    }
+    fmt.println()
+}
+
+lookup_location :: proc(location: string, mat: Matrix, cols: map[string]int) -> (vec: [2]int, ok: bool) {
+    c := cols[location]
+    for r in mat {
+        if r.vars[c] == 1 do return {int(r.val.x), int(r.val.y)}, true
+    }
+
+    return {}, false
 }
 
 main :: proc() {
     input, read_err := os.read_entire_file("input.txt", context.temp_allocator)
     if read_err != nil do return
-
     lines := strings.split_lines(strings.trim_space(string(input)), context.temp_allocator)
 
-    locs := make(map[string]Instruction, context.allocator)
-
+    cols := make(map[string]int, context.temp_allocator)
+    mat := make(Matrix, context.allocator)
+    
     defer {
-        for _, v in locs {
-            if _, ok := v.([dynamic]Operation); ok {
-                delete(v.([dynamic]Operation))
-            }
-        }
-        delete(locs)
+        for row in mat do delete(row.vars)
+        delete(mat)
     }
 
-    for line in lines do parse_instruction(&locs, line)
+    for line in lines do parse_instructions(line, &cols, &mat)
 
-    // fmt.println("BEFORE RESOLUTIONS:\n")
-    // for k, v in locs {
-    //     switch t in v {
-    //         case Vec2:
-    //             fmt.printf("%s is at %d,%d\n", k, v.(Vec2).x, v.(Vec2).y)
-    //         case [dynamic]Operation:
-    //             fmt.printf("%s has the following operations:\n", k)
-    //             for op in v.([dynamic]Operation) {
-    //                 fmt.println("\t", op)
-    //             }
-    //     }
+    reduce_mat(&mat, &cols)
 
-    //     fmt.println()
-    // }
-
-    changed := true
-    stack := make(map[string]struct{}, context.temp_allocator)
-    for changed {
-        changed = false
-        for loc, instr in locs {
-            clear_map(&stack)
-            if v, ok := instr.([dynamic]Operation); ok {
-                res := try_resolve(locs, loc, &stack)
-
-                if res != nil {
-                    delete(locs[loc].([dynamic]Operation))
-                    locs[loc] = res.(Vec2)
-                    changed = true
-                }
-            }
-        }
+    shovel, x: [2]int
+    ok: bool
+    shovel, ok = lookup_location("SHOVEL", mat, cols)
+    if ok {
+        fmt.println(shovel)
+    } else {
+        fmt.println("Shovel not found")
     }
 
-    fmt.println(locs["SHOVEL"])
-
-    // fmt.println("AFTER RESOLUTIONS:\n")
-    // for k, v in locs {
-    //     switch t in v {
-    //         case Vec2:
-    //             fmt.printf("%s is at %d,%d\n", k, v.(Vec2).x, v.(Vec2).y)
-    //         case [dynamic]Operation:
-    //             fmt.printf("%s has the following operations:\n", k)
-    //             for op in v.([dynamic]Operation) {
-    //                 fmt.println("\t", op)
-    //             }
-    //     }
-
-    //     fmt.println()
-    // }
+    x, ok = lookup_location("X", mat, cols)
+    if ok {
+        fmt.println(x)
+    } else {
+        fmt.println("X not found")
+    }
 }
