@@ -1,6 +1,9 @@
 # aoc
 **Advent of Code**
 
+### Notes
+Most days that require working things out I use a physical notebook but I'm beginning to write more out within this repo so it's easier for me to reference in future years (since AOC tends to reuse patterns).
+
 - 2015
     - [x] Java
 - 2016
