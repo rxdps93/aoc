@@ -25,4 +25,4 @@ Most days that require working things out I use a physical notebook but I'm begi
     - [ ] Zig (2/25)
 - 2025 (Not Started)
 - 2026
-    - [ ] Odin (7/25)
+    - [ ] Odin (8/25)
