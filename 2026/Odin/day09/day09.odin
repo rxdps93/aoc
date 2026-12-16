@@ -6,6 +6,8 @@ import "core:strings"
 import "core:math/bits"
 import "core:slice"
 
+Vec2 :: [2]int
+
 Trace :: struct {
     sym: u8,
     bin: u8,
@@ -43,6 +45,11 @@ no_cx_lt_to     :: []Trace { Vertical,   Top_Right, Btm_Right, Obstruction } // 
 must_cx_rt_to   :: []Trace { Horizontal, Top_Right, Btm_Right } // traces you MUST connect to from the left
 no_cx_rt_to     :: []Trace { Vertical,   Top_Left,  Btm_Left, Obstruction  } // traces you CANNOT connect to from the left
 
+up_vec :: Vec2 {  0, -1 }
+dn_vec :: Vec2 {  0, +1 }
+lt_vec :: Vec2 { -1,  0 }
+rt_vec :: Vec2 { +1,  0 }
+
 sym_to_trace :: proc(sym: u8) -> Trace {
     switch sym {
         case '#': return Obstruction
@@ -71,24 +78,6 @@ bit_to_trace :: proc(bit: u8) -> Trace {
     return Damaged
 }
 
-check_edge_cx :: proc(up, dn, lt, rt: bool) -> Trace {
-    chk := 0
-    if up do chk += 1
-    if dn do chk += 1
-    if lt do chk += 1
-    if rt do chk += 1
-    if chk != 2 do return Damaged
-
-    if up && dn do return Vertical      // |
-    if up && rt do return Btm_Left      // L
-    if up && lt do return Btm_Right     // J
-    if dn && rt do return Top_Left      // F
-    if dn && lt do return Top_Right     // 7
-    if lt && rt do return Horizontal    // -
-
-    return Damaged
-}
-
 calculate_print_time :: proc(pcb: []Trace, width, height: int) -> int {
     sum := 0
     for y in 0..<height {
@@ -111,10 +100,6 @@ parse_input :: proc(pcb: ^[]Trace, mat: ^[]u8, lines: []string, width, height: i
 }
 
 partial_fill_pcb :: proc(pcb: ^[]Trace, mat: ^[]u8, width, height: int) {
-    up := [2]int {  0, -1 }
-    dn := [2]int {  0, +1 }
-    lt := [2]int { -1,  0 }
-    rt := [2]int { +1,  0 }
     changed := true
     for changed {
         changed = false
@@ -123,56 +108,150 @@ partial_fill_pcb :: proc(pcb: ^[]Trace, mat: ^[]u8, width, height: int) {
                 i := y * width + x
                 if pcb[i] != Damaged do continue
 
-                cx_up, cx_dn, cx_lt, cx_rt: bool
-
                 // check the upper connection
-                adj := up + {x, y}
+                adj := up_vec + {x, y}
                 if adj.y < 0 || slice.contains(no_cx_up_to, pcb[adj.y * width + adj.x]) {
                     // there CANNOT be an upwards connection
-                    mat[i] &= ~(must_cx_dn_to[0].bin | must_cx_dn_to[1].bin | must_cx_dn_to[2].bin)
-                } else {
+                    mat[i] &= ~(vt_bin | bl_bin | br_bin)
+                } else if slice.contains(must_cx_up_to, pcb[adj.y * width + adj.x]) {
                     // there MUST be an upwards connection
-                    cx_up = slice.contains(must_cx_up_to, pcb[adj.y * width + adj.x])
+                    mat[i] &= ~(hz_bin | tl_bin | tr_bin )
                 }
                 
                 // check the lower connection
-                adj = dn + {x, y}
+                adj = dn_vec + {x, y}
                 if adj.y >= height || slice.contains(no_cx_dn_to, pcb[adj.y * width + adj.x]) {
                     // there CANNOT be a downwards connection
-                    mat[i] &= ~(must_cx_up_to[0].bin | must_cx_up_to[1].bin | must_cx_up_to[2].bin)
-                } else {
+                    mat[i] &= ~(vt_bin | tl_bin | tr_bin)
+                } else if slice.contains(must_cx_dn_to, pcb[adj.y * width + adj.x]) {
                     // there MUST be a downwards connection
-                    cx_dn = slice.contains(must_cx_dn_to, pcb[adj.y * width + adj.x])
+                    mat[i] &= ~(hz_bin | bl_bin | br_bin)
                 }
 
                 // check the left connection
-                adj = lt + {x, y}
+                adj = lt_vec + {x, y}
                 if adj.x < 0 || slice.contains(no_cx_lt_to, pcb[adj.y * width + adj.x]) {
                     // there CANNOT be a leftwards connection
-                    mat[i] &= ~(must_cx_rt_to[0].bin | must_cx_rt_to[1].bin | must_cx_rt_to[2].bin)
-                } else {
+                    mat[i] &= ~(hz_bin | tr_bin | br_bin)
+                } else if slice.contains(must_cx_lt_to, pcb[adj.y * width + adj.x]) {
                     // there MUST be a leftwards connection
-                    cx_lt = slice.contains(must_cx_lt_to, pcb[adj.y * width + adj.x])
+                    mat[i] &= ~(vt_bin | tl_bin | bl_bin)
                 }
 
                 // check the right connection
-                adj = rt + {x, y}
+                adj = rt_vec + {x, y}
                 if adj.x >= width || slice.contains(no_cx_rt_to, pcb[adj.y * width + adj.x]) {
-                    mat[i] &= ~(must_cx_lt_to[0].bin | must_cx_lt_to[1].bin | must_cx_lt_to[2].bin)
-                } else {
-                    cx_rt = slice.contains(must_cx_rt_to, pcb[adj.y * width + adj.x])
+                    mat[i] &= ~(hz_bin | tl_bin | bl_bin)
+                } else if slice.contains(must_cx_rt_to, pcb[adj.y * width + adj.x]) {
+                    // there MUST be a rightwards connection
+                    mat[i] &= ~(vt_bin | tr_bin | br_bin)
                 }
 
                 if bits.count_ones(mat[i]) == 1 {
                     pcb[i] = bit_to_trace(mat[i])
                     changed = true
-                } else {
-                    pcb[i] = check_edge_cx(cx_up, cx_dn, cx_lt, cx_rt)
-                    if pcb[i] != Damaged do changed = true
                 }
             }
         }
     }
+}
+
+get_neighbors :: proc(pcb: []Trace, width, height: int, curr: Vec2) -> (a, b: Vec2, ok: bool) {
+    up := curr + up_vec
+    dn := curr + dn_vec
+    lt := curr + lt_vec
+    rt := curr + rt_vec
+
+    switch pcb[curr.y * width + curr.x] {
+        case Vertical: return up, dn, true
+        case Horizontal: return rt, lt, true
+        case Top_Left: return rt, dn, true
+        case Top_Right: return dn, lt, true
+        case Btm_Left: return up, rt, true
+        case Btm_Right: return up, lt, true
+        case: return {-1, -1}, {-1, -1}, false
+    }
+}
+
+verify_pcb :: proc(pcb: []Trace, width, height: int) -> bool {
+
+    // start at any valid trace. do this once outside verify_pcb eventually
+    start := Vec2 { -1, -1 }
+    obs := 0
+    for y in 0..<height {
+        for x in 0..<width {
+            if pcb[y * width + x] != Obstruction && pcb[y * width + x] != Damaged && start == { -1, -1 } {
+                start = {x, y}
+            } else if pcb[y * width + x] == Obstruction {
+                obs += 1
+            }
+        }
+    }
+
+    if start == {-1, -1} do return false
+
+    curr := Vec2{-1, -1}
+    next := start
+    prev := Vec2{-1, -1}
+    steps := 0
+    a, b: Vec2
+    ok: bool
+    for {
+        prev = curr
+        curr = next
+    
+        if steps > 0 {
+            if curr.x < 0 || curr.x >= width || curr.y < 0 || curr.y >= height do return false
+            if pcb[curr.y * width + curr.x] == Obstruction || pcb[curr.y * width + curr.x] == Damaged do return false
+
+            a, b, ok = get_neighbors(pcb, width, height, curr)
+            if a != prev && b != prev do return false
+
+            if curr == start do break
+        } else {
+            a, b, ok = get_neighbors(pcb, width, height, curr)
+        }
+
+        if !ok do return false
+
+        if steps == 0 {
+            next = a
+        } else {
+            if prev == a {
+                next = b
+            } else if prev == b {
+                next = a
+            } else {
+                return false
+            }
+        }
+
+        steps += 1
+    }
+
+    return steps + obs == len(pcb)
+}
+
+print_pcb :: proc(pcb: []Trace, width, height: int) {
+    fmt.println()
+    for y in 0..<height {
+        for x in 0..<width {
+            fmt.printf("%c", pcb[y * width + x].sym)
+        }
+        fmt.println()
+    }
+    fmt.println()
+}
+
+print_mat :: proc(mat: []u8, width, height: int) {
+    fmt.println()
+    for y in 0..<height {
+        for x in 0..<width {
+            fmt.printf("%d", bits.count_ones(mat[y * width + x]))
+        }
+        fmt.println()
+    }
+    fmt.println()
 }
 
 // create possiblity matrix for each trace
@@ -187,7 +266,7 @@ partial_fill_pcb :: proc(pcb: ^[]Trace, mat: ^[]u8, width, height: int) {
 // so a trace starts as 00111111 unless already set in pcb
 // then it would only have a single 1   
 main :: proc() {
-    input, read_err := os.read_entire_file("input.txt", context.temp_allocator)
+    input, read_err := os.read_entire_file("test.txt", context.temp_allocator)
     if read_err != nil do return
 
     lines := strings.split_lines(strings.trim_space(string(input)), context.temp_allocator)
@@ -197,14 +276,11 @@ main :: proc() {
     pcb := make([]Trace, width * height, context.temp_allocator)
     mat := make([]u8, width * height, context.temp_allocator)
     parse_input(&pcb, &mat, lines, width, height)
+
+    // PART 1
     partial_fill_pcb(&pcb, &mat, width, height)
-
-    // for y in 0..<height {
-    //     for x in 0..<width {
-    //         fmt.printf("%c", pcb[y * width + x].sym)
-    //     }
-    //     fmt.println()
-    // }
-
     fmt.println(calculate_print_time(pcb, width, height))
+
+    print_pcb(pcb, width, height)
+    print_mat(mat, width, height)
 }
