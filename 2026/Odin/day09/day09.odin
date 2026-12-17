@@ -173,17 +173,14 @@ get_neighbors :: proc(pcb: []Trace, width, height: int, curr: Vec2) -> (a, b: Ve
     }
 }
 
-verify_pcb :: proc(pcb: []Trace, width, height: int) -> bool {
+verify_pcb :: proc(pcb: []Trace, width, height, obs: int) -> bool {
 
     // start at any valid trace. do this once outside verify_pcb eventually
     start := Vec2 { -1, -1 }
-    obs := 0
     for y in 0..<height {
         for x in 0..<width {
             if pcb[y * width + x] != Obstruction && pcb[y * width + x] != Damaged && start == { -1, -1 } {
                 start = {x, y}
-            } else if pcb[y * width + x] == Obstruction {
-                obs += 1
             }
         }
     }
@@ -199,17 +196,14 @@ verify_pcb :: proc(pcb: []Trace, width, height: int) -> bool {
     for {
         prev = curr
         curr = next
-    
+        
+        if curr.x < 0 || curr.x >= width || curr.y < 0 || curr.y >= height do return false
+        if pcb[curr.y * width + curr.x] == Obstruction || pcb[curr.y * width + curr.x] == Damaged do return false
+        a, b, ok = get_neighbors(pcb, width, height, curr)
+
         if steps > 0 {
-            if curr.x < 0 || curr.x >= width || curr.y < 0 || curr.y >= height do return false
-            if pcb[curr.y * width + curr.x] == Obstruction || pcb[curr.y * width + curr.x] == Damaged do return false
-
-            a, b, ok = get_neighbors(pcb, width, height, curr)
             if a != prev && b != prev do return false
-
             if curr == start do break
-        } else {
-            a, b, ok = get_neighbors(pcb, width, height, curr)
         }
 
         if !ok do return false
@@ -283,4 +277,23 @@ main :: proc() {
 
     print_pcb(pcb, width, height)
     print_mat(mat, width, height)
+
+    // the master plan:
+    // > update part 1 partial fill loop to report a bad deduction (e.g. 0b00000000)
+    //   in order to better prune dead-ends
+    // > update verify_pcb as i go to be more useful for quickly handling dead-ends:
+    //   it needs to differentiate between why it failed verification e.g. invalid
+    //   vs open circuit vs closed but incomplete circuit (wrong step count)
+    // > write proc to do some guesswork and essentially dfs the solution
+    // > loop until pcb passes verification
+    // > find the first tile with 2 possibilities left and start on that one
+    // > make copies of mat and modify selected tile accordingly in each copy
+    // > push them to stack
+    // > pop from the stack, run the part 1 solver on this guess
+    // > if the solver finds a dead-end abandon this guess
+    // > if it finishes without error run verify_pcb and act based on result:
+    //   if INVALID or CLOSED with incorrect step count treat as dead end and abandon
+    //   if CLOSED with correct step count we are done
+    //   if OPEN then we can continue on this branch as there is still hope.
+    // > if OPEN then go back and select the first tile with 2 possibliities and repeat all over
 }
